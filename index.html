@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Arm Control</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #f4f6f8; color: #1d2733; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  label { display: block; font-size: 13px; color: #5a6675; margin: 8px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #ccd3db; border-radius: 8px; }
+  button { font-size: 16px; padding: 12px; border: 0; border-radius: 10px; cursor: pointer; }
+  #start { width: 100%; background: #2f80ed; color: #fff; font-weight: 600; margin-top: 12px; }
+  #start.on { background: #d64545; }
+  #status { font-size: 14px; color: #5a6675; margin-top: 10px; }
+  #last { font-size: 40px; font-weight: 700; text-align: center; margin: 6px 0; }
+  #lastConf { text-align: center; color: #5a6675; }
+  .bar { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }
+  .bar span { width: 70px; }
+  .bar div { height: 10px; background: #2f80ed; border-radius: 5px; }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .grid button { background: #e8eef6; font-size: 14px; padding: 10px 4px; }
+</style>
+</head>
+<body>
+<h1>Voice Arm Control</h1>
+
+<div class="card">
+  <label for="server">Blynk server (from your Blynk console)</label>
+  <input id="server" value="ny3.blynk.cloud" autocomplete="off">
+  <label for="token">Blynk device auth token</label>
+  <input id="token" type="password" placeholder="paste token" autocomplete="off">
+  <button id="start">Start listening</button>
+  <div id="status">Loading model...</div>
+</div>
+
+<div class="card">
+  <div id="last">&mdash;</div>
+  <div id="lastConf">Say: left/right, up/down, forward/backward, yes/no, go/learn, on/off, stop, dance, hello, wow</div>
+</div>
+
+<div class="card" id="scores"></div>
+
+<div class="card">
+  <div style="font-size:13px;color:#5a6675;margin-bottom:6px">Manual test (sends without voice)</div>
+  <div class="grid" id="manual"></div>
+</div>
+
+<!-- 1) Tell the Edge Impulse runtime what to do when it is ready.
+        Must be defined BEFORE edge-impulse-standalone.js loads. -->
+<script>
+  let resolveWasm;
+  const wasmReady = new Promise(r => { resolveWasm = r; });
+  var Module = { onRuntimeInitialized: () => resolveWasm() };
+</script>
+<!-- 2) File from your Edge Impulse WebAssembly deployment zip
+        (edge-impulse-standalone.wasm must sit next to it). -->
+<script src="edge-impulse-standalone.js" onerror="window.modelMissing = true"></script>
+
+<script>
+// ===================== SETTINGS =====================
+const KEYWORDS    = ['up', 'down', 'left', 'right', 'forward', 'backward',
+                     'yes', 'no', 'go', 'learn', 'on', 'off', 'stop',
+                     'dance', 'hello', 'wow'];
+const THRESHOLD   = 0.80;   // minimum confidence to send a command
+const COOLDOWN_MS = 1200;   // ignore new commands for this long after one is sent
+const SAMPLE_RATE = 16000;  // must match the Edge Impulse project frequency
+const WINDOW      = 16000;  // 1 second window = SAMPLE_RATE * 1.0
+// ====================================================
+
+const $ = id => document.getElementById(id);
+let audioCtx = null, stream = null, proc = null, src = null;
+let listening = false, busy = false, lastSent = 0;
+const ring = new Float32Array(WINDOW);
+let filled = 0;
+
+// ---- settings saved on this phone only ----
+function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function save(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
+if (load('server')) $('server').value = load('server');
+if (load('token'))  $('token').value  = load('token');
+$('server').addEventListener('change', () => save('server', $('server').value.trim()));
+$('token').addEventListener('change',  () => save('token',  $('token').value.trim()));
+
+// ---- Edge Impulse classifier ----
+function classify(samples) {
+  const bytes = samples.length * samples.BYTES_PER_ELEMENT;
+  const ptr = Module._malloc(bytes);
+  Module.HEAPU8.set(new Uint8Array(samples.buffer, samples.byteOffset, bytes), ptr);
+  const ret = Module.run_classifier(ptr, samples.length, false);
+  Module._free(ptr);
+  if (ret.result !== 0) { ret.delete(); throw new Error('Classification failed, code ' + ret.result); }
+  const out = [];
+  for (let i = 0; i < ret.size(); i++) {
+    const c = ret.get(i);
+    out.push({ label: c.label, value: c.value });
+    c.delete();
+  }
+  ret.delete();
+  return out;
+}
+
+// ---- send to Blynk (fire and forget) ----
+function blynkUpdate(pin, value) {
+  const server = $('server').value.trim();
+  const token  = $('token').value.trim();
+  if (!server || !token) { $('status').textContent = 'Enter Blynk server and token first'; return; }
+  const url = 'https://' + server + '/external/api/update?token=' + encodeURIComponent(token) +
+              '&' + pin + '=' + encodeURIComponent(value);
+  // no-cors: the request is delivered, we just cannot read the reply
+  fetch(url, { mode: 'no-cors' }).catch(err => { $('status').textContent = 'Network error: ' + err.message; });
+}
+
+function sendCommand(cmd, conf) {
+  blynkUpdate('V0', cmd);
+  blynkUpdate('V8', conf.toFixed(2));
+  $('last').textContent = cmd.toUpperCase();
+  $('lastConf').textContent = 'confidence ' + Math.round(conf * 100) + '%  → sent';
+  if (navigator.vibrate) navigator.vibrate(60);
+}
+
+// ---- show scores ----
+function showScores(results) {
+  $('scores').innerHTML = results
+    .slice().sort((a, b) => b.value - a.value)
+    .map(r => '<div class="bar"><span>' + r.label + '</span><div style="width:' +
+              Math.round(r.value * 200) + 'px"></div>' + r.value.toFixed(2) + '</div>')
+    .join('');
+}
+
+// ---- run the model on the latest 1 s of audio ----
+function runInference() {
+  if (busy) return;
+  busy = true;
+  try {
+    const results = classify(ring);
+    showScores(results);
+    const best = results.reduce((a, b) => (b.value > a.value ? b : a));
+    const now = Date.now();
+    if (KEYWORDS.includes(best.label) && best.value >= THRESHOLD && now - lastSent > COOLDOWN_MS) {
+      lastSent = now;
+      sendCommand(best.label, best.value);
+    }
+  } catch (e) {
+    $('status').textContent = 'Error: ' + e.message;
+  }
+  busy = false;
+}
+
+// ---- add new audio to the rolling 1-second buffer ----
+function pushSamples(input, inputRate) {
+  let data = input;
+  if (inputRate !== SAMPLE_RATE) {                 // simple resampling fallback
+    const ratio = inputRate / SAMPLE_RATE;
+    const n = Math.floor(input.length / ratio);
+    data = new Float32Array(n);
+    for (let i = 0; i < n; i++) data[i] = input[Math.floor(i * ratio)];
+  }
+  const n = data.length;
+  ring.copyWithin(0, n);                           // drop oldest samples
+  for (let i = 0; i < n; i++) ring[WINDOW - n + i] = data[i] * 32767; // to int16 scale
+  filled = Math.min(WINDOW, filled + n);
+  if (filled === WINDOW) runInference();
+}
+
+// ---- start / stop microphone ----
+async function start() {
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+  });
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SAMPLE_RATE });
+  src = audioCtx.createMediaStreamSource(stream);
+  proc = audioCtx.createScriptProcessor(4096, 1, 1); // ~0.25 s per chunk at 16 kHz
+  proc.onaudioprocess = e => pushSamples(e.inputBuffer.getChannelData(0), audioCtx.sampleRate);
+  src.connect(proc);
+  proc.connect(audioCtx.destination);
+  listening = true;
+  $('start').textContent = 'Stop listening';
+  $('start').classList.add('on');
+  $('status').textContent = 'Listening at ' + audioCtx.sampleRate + ' Hz...';
+}
+
+function stop() {
+  if (proc) proc.disconnect();
+  if (src) src.disconnect();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (audioCtx) audioCtx.close();
+  listening = false; filled = 0;
+  $('start').textContent = 'Start listening';
+  $('start').classList.remove('on');
+  $('status').textContent = 'Stopped';
+}
+
+$('start').addEventListener('click', async () => {
+  if (listening) { stop(); return; }
+  try { await start(); }
+  catch (e) { $('status').textContent = 'Microphone error: ' + e.message + ' (page must be HTTPS)'; }
+});
+
+// manual buttons
+KEYWORDS.concat(['home']).forEach(k => {
+  const b = document.createElement('button');
+  b.textContent = k;
+  b.onclick = () => sendCommand(k, 1);
+  $('manual').appendChild(b);
+});
+
+// wait for the model to load
+$('start').disabled = true;
+if (window.modelMissing) {
+  $('status').textContent = 'Voice model not uploaded yet. Manual buttons work.';
+}
+wasmReady.then(() => {
+  if (typeof Module.init === 'function') Module.init();
+  $('start').disabled = false;
+  $('status').textContent = 'Model ready. Tap Start listening.';
+});
+</script>
+</body>
+</html>
