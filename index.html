@@ -21,6 +21,9 @@
   .bar div { height: 10px; background: #2f80ed; border-radius: 5px; }
   .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .grid button { background: #e8eef6; font-size: 14px; padding: 10px 4px; }
+  .speedRow { display: flex; align-items: center; gap: 10px; }
+  #speed { flex: 1; padding: 0; height: 32px; border: 0; accent-color: #2f80ed; }
+  #speedVal { font-size: 22px; font-weight: 700; width: 32px; text-align: center; }
 </style>
 </head>
 <body>
@@ -38,6 +41,14 @@
 <div class="card">
   <div id="last">&mdash;</div>
   <div id="lastConf">Say: left/right, up/down, forward/backward, yes/no, go/learn, on/off, stop, dance, hello, wow</div>
+</div>
+
+<div class="card">
+  <div style="font-size:13px;color:#5a6675;margin-bottom:6px">Speed (1 slow – 10 max)</div>
+  <div class="speedRow">
+    <input id="speed" type="range" min="1" max="10" step="1" value="3">
+    <div id="speedVal">3</div>
+  </div>
 </div>
 
 <div class="card" id="scores"></div>
@@ -82,6 +93,15 @@ if (load('server')) $('server').value = load('server');
 if (load('token'))  $('token').value  = load('token');
 $('server').addEventListener('change', () => save('server', $('server').value.trim()));
 $('token').addEventListener('change',  () => save('token',  $('token').value.trim()));
+
+// ---- speed slider -> Blynk V10 ----
+if (load('speed')) { $('speed').value = load('speed'); $('speedVal').textContent = load('speed'); }
+$('speed').addEventListener('input', () => { $('speedVal').textContent = $('speed').value; });
+$('speed').addEventListener('change', () => {
+  save('speed', $('speed').value);
+  blynkUpdate('V10', $('speed').value);
+  $('status').textContent = 'Speed set to ' + $('speed').value;
+});
 
 // ---- Edge Impulse classifier ----
 function classify(samples) {
