@@ -40,7 +40,7 @@
 
 <div class="card">
   <div id="last">&mdash;</div>
-  <div id="lastConf">Say: left/right, up/down, forward/backward, yes/no, go/learn, on/off, stop, dance, hello, wow, handshake</div>
+  <div id="lastConf">Say: left/right, up/down, forward/backward, yes/no, go/learn, on/off (buttons: open / close = all the way), stop, dance, hello, wow, handshake</div>
 </div>
 
 <div class="card">
@@ -219,7 +219,7 @@ $('start').addEventListener('click', async () => {
 });
 
 // manual buttons
-KEYWORDS.concat(['home']).forEach(k => {
+KEYWORDS.concat(['home', 'open', 'close']).forEach(k => {
   const b = document.createElement('button');
   b.textContent = k;
   b.onclick = () => sendCommand(k, 1);
