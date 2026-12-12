@@ -22,8 +22,8 @@
   .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .grid button { background: #e8eef6; font-size: 14px; padding: 10px 4px; }
   .speedRow { display: flex; align-items: center; gap: 10px; }
-  #speed { flex: 1; padding: 0; height: 32px; border: 0; accent-color: #2f80ed; }
-  #speedVal { font-size: 22px; font-weight: 700; width: 32px; text-align: center; }
+  #speed, #step { flex: 1; padding: 0; height: 32px; border: 0; accent-color: #2f80ed; }
+  #speedVal, #stepVal { font-size: 22px; font-weight: 700; width: 32px; text-align: center; }
 </style>
 </head>
 <body>
@@ -48,6 +48,11 @@
   <div class="speedRow">
     <input id="speed" type="range" min="1" max="10" step="1" value="3">
     <div id="speedVal">3</div>
+  </div>
+  <div style="font-size:13px;color:#5a6675;margin:12px 0 6px">Step per command (2° – 25°, all motors)</div>
+  <div class="speedRow">
+    <input id="step" type="range" min="2" max="25" step="1" value="15">
+    <div id="stepVal">15</div>
   </div>
 </div>
 
@@ -101,6 +106,15 @@ $('speed').addEventListener('change', () => {
   save('speed', $('speed').value);
   blynkUpdate('V10', $('speed').value);
   $('status').textContent = 'Speed set to ' + $('speed').value;
+});
+
+// ---- step slider -> Blynk V11 ----
+if (load('step')) { $('step').value = load('step'); $('stepVal').textContent = load('step'); }
+$('step').addEventListener('input', () => { $('stepVal').textContent = $('step').value; });
+$('step').addEventListener('change', () => {
+  save('step', $('step').value);
+  blynkUpdate('V11', $('step').value);
+  $('status').textContent = 'Step set to ' + $('step').value + '°';
 });
 
 // ---- Edge Impulse classifier ----
