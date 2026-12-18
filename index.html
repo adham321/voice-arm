@@ -25,6 +25,10 @@
   .grid button.held { background: #2f80ed; color: #fff; }
   .speedRow { display: flex; align-items: center; gap: 10px; }
   #speed, #step { flex: 1; padding: 0; height: 32px; border: 0; accent-color: #2f80ed; }
+  canvas { width: 100%; touch-action: none; display: block; background: #fbfcfd; border-radius: 10px; }
+  .jrow { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .jrow label { width: 80px; font-size: 14px; margin: 0; } .jrow input { flex: 1; padding: 0; border: 0; accent-color: #2f80ed; }
+  .jrow b { width: 36px; text-align: right; }
   #speedVal, #stepVal { font-size: 22px; font-weight: 700; width: 32px; text-align: center; }
 </style>
 </head>
@@ -59,6 +63,16 @@
     <input id="step" type="range" min="2" max="25" step="1" value="15">
     <div id="stepVal">15</div>
   </div>
+</div>
+
+<div class="card">
+  <div style="font-size:13px;color:#5a6675;margin-bottom:6px">Live arm: drag the round handles &mdash; the real arm follows while you drag</div>
+  <canvas id="side" width="600" height="420"></canvas>
+  <div style="font-size:13px;color:#5a6675;margin:10px 0 6px">Top view: drag to turn the base</div>
+  <canvas id="top" width="600" height="260"></canvas>
+  <div class="jrow"><label>Wrist roll</label><input id="s4" type="range" min="0" max="180"><b id="v4">90</b></div>
+  <div class="jrow"><label>Gripper</label><input id="s5" type="range" min="0" max="180"><b id="v5">120</b></div>
+  <div style="font-size:12px;color:#5a6675">Tip: on the same Wi-Fi as the arm, open <b>http://robot-arm.local</b> for the fastest live control.</div>
 </div>
 
 <div class="card" id="scores"></div>
@@ -327,6 +341,76 @@ KEYWORDS.concat(['home', 'open', 'close']).forEach(k => {
   }
   $('manual').appendChild(b);
 });
+
+// ---- live arm diagram (sends through Blynk V1..V6 while dragging) ----
+let ang = [90, 90, 90, 90, 90, 120], dragging = -1, jBusy = false, jPending = {}, jLast = 0;
+const JMIN_MS = 120;                       // at most ~8 updates/second (saves Blynk messages)
+function jPump() {
+  if (jBusy) return;
+  const k = Object.keys(jPending)[0]; if (k === undefined) return;
+  const wait = JMIN_MS - (Date.now() - jLast);
+  if (wait > 0) { setTimeout(jPump, wait); return; }
+  const v = jPending[k]; delete jPending[k]; jBusy = true; jLast = Date.now();
+  blynkUpdate('V' + (+k + 1), v).finally(() => { jBusy = false; jPump(); });
+}
+function setJoint(j, a) {
+  a = Math.max(0, Math.min(180, Math.round(a))); if (ang[j] === a) return;
+  ang[j] = a; jPending[j] = a; jPump(); draw();
+}
+const S = $('side'), sx = S.getContext('2d'), L = [130, 110, 70], base = { x: 300, y: 380 };
+function pts() {
+  const p = [{ x: base.x, y: base.y - 40 }]; let th = 0;
+  for (let i = 0; i < 3; i++) { th += (ang[i + 1] - 90) * Math.PI / 180; const q = p[i];
+    p.push({ x: q.x + L[i] * Math.sin(th), y: q.y - L[i] * Math.cos(th) }); }
+  return p;
+}
+function draw() {
+  sx.clearRect(0, 0, 600, 420); sx.fillStyle = '#e8eef6'; sx.fillRect(0, base.y, 600, 40);
+  sx.fillStyle = '#2b2b2b'; sx.fillRect(base.x - 60, base.y - 40, 120, 40);
+  const p = pts(), col = ['#ff7a1a', '#1f1f1f', '#ff7a1a'];
+  for (let i = 0; i < 3; i++) { sx.strokeStyle = col[i]; sx.lineWidth = i == 2 ? 18 : 26; sx.lineCap = 'round';
+    sx.beginPath(); sx.moveTo(p[i].x, p[i].y); sx.lineTo(p[i + 1].x, p[i + 1].y); sx.stroke(); }
+  for (let i = 0; i < 4; i++) { sx.fillStyle = i == 0 ? '#555' : (dragging == i ? '#2f80ed' : '#ffffff');
+    sx.strokeStyle = '#2f80ed'; sx.lineWidth = 4; sx.beginPath(); sx.arc(p[i].x, p[i].y, i == 0 ? 12 : 20, 0, 7); sx.fill(); if (i) sx.stroke(); }
+  sx.fillStyle = '#1d2733'; sx.font = '18px system-ui';
+  sx.fillText('Shoulder ' + ang[1] + '\u00b0   Elbow ' + ang[2] + '\u00b0   Wrist ' + ang[3] + '\u00b0', 12, 26);
+  drawTop(); ['4', '5'].forEach(i => { $('s' + i).value = ang[i]; $('v' + i).textContent = ang[i]; });
+}
+function evPos(c, e) { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; }
+S.addEventListener('pointerdown', e => { const m = evPos(S, e), p = pts(); let best = -1, bd = 60;
+  for (let i = 1; i < 4; i++) { const d = Math.hypot(p[i].x - m.x, p[i].y - m.y); if (d < bd) { bd = d; best = i; } }
+  if (best > 0) { dragging = best; S.setPointerCapture(e.pointerId); draw(); } });
+S.addEventListener('pointermove', e => { if (dragging < 1) return; const m = evPos(S, e), p = pts(), j = dragging;
+  const piv = p[j - 1]; let parent = 0; for (let i = 1; i < j; i++) parent += (ang[i] - 90);
+  const th = Math.atan2(m.x - piv.x, -(m.y - piv.y)) * 180 / Math.PI; setJoint(j, th - parent + 90); });
+const endDrag = () => { dragging = -1; draw(); };
+S.addEventListener('pointerup', endDrag); S.addEventListener('pointercancel', endDrag);
+const T = $('top'), tx = T.getContext('2d'), c0 = { x: 300, y: 230 }, R = 180;
+function drawTop() {
+  tx.clearRect(0, 0, 600, 260); tx.strokeStyle = '#ccd3db'; tx.lineWidth = 3;
+  tx.beginPath(); tx.arc(c0.x, c0.y, R, Math.PI, 0); tx.stroke();
+  const a = Math.PI - ang[0] * Math.PI / 180, hx = c0.x + R * Math.cos(a), hy = c0.y - R * Math.sin(a);
+  tx.strokeStyle = '#ff7a1a'; tx.lineWidth = 20; tx.lineCap = 'round'; tx.beginPath(); tx.moveTo(c0.x, c0.y); tx.lineTo(hx, hy); tx.stroke();
+  tx.fillStyle = '#2b2b2b'; tx.beginPath(); tx.arc(c0.x, c0.y, 26, 0, 7); tx.fill();
+  tx.fillStyle = dragging == 9 ? '#2f80ed' : '#fff'; tx.strokeStyle = '#2f80ed'; tx.lineWidth = 4;
+  tx.beginPath(); tx.arc(hx, hy, 22, 0, 7); tx.fill(); tx.stroke();
+  tx.fillStyle = '#1d2733'; tx.font = '18px system-ui'; tx.fillText('Base ' + ang[0] + '\u00b0', 12, 26);
+}
+function topMove(e) { const m = evPos(T, e); let a = Math.atan2(c0.y - m.y, m.x - c0.x) * 180 / Math.PI;
+  if (a < -90) a = 180; if (a < 0) a = 0; setJoint(0, 180 - a); }
+T.addEventListener('pointerdown', e => { dragging = 9; T.setPointerCapture(e.pointerId); topMove(e); });
+T.addEventListener('pointermove', e => { if (dragging == 9) topMove(e); });
+T.addEventListener('pointerup', endDrag); T.addEventListener('pointercancel', endDrag);
+['4', '5'].forEach(i => $('s' + i).addEventListener('input', e => setJoint(+i, +e.target.value)));
+// start from the arm's real angles
+async function loadAngles() {
+  if (!$('token').value.trim()) return;
+  try { const r = await fetch(api('get?V1&V2&V3&V4&V5&V6'));
+    if (r.ok) { const d = await r.json(); for (let i = 0; i < 6; i++) { const v = parseInt(d['V' + (i + 1)]); if (!isNaN(v)) ang[i] = v; } }
+  } catch (e) {}
+  draw();
+}
+draw(); setTimeout(loadAngles, 600);
 
 // wait for the model to load
 $('start').disabled = true;
