@@ -36,8 +36,11 @@
   <input id="server" value="ny3.blynk.cloud" autocomplete="off">
   <label for="token">Blynk device auth token</label>
   <input id="token" type="password" placeholder="paste token" autocomplete="off">
+  <div id="conn" style="margin-top:10px;font-weight:600">Connection: not checked</div>
+  <button id="check" style="width:100%;margin-top:8px;background:#e8eef6">Check connection</button>
   <button id="start">Start listening</button>
   <div id="status">Loading model...</div>
+  <div id="reply" style="font-size:14px;margin-top:6px;color:#1d7a46"></div>
 </div>
 
 <div class="card">
@@ -137,19 +140,73 @@ function classify(samples) {
   return out;
 }
 
-// ---- send to Blynk (fire and forget) ----
-function blynkUpdate(pin, value) {
-  const server = $('server').value.trim();
+// ---- talk to Blynk (and show any error) ----
+function api(path) {
+  const server = $('server').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   const token  = $('token').value.trim();
-  if (!server || !token) { $('status').textContent = 'Enter Blynk server and token first'; return; }
-  const url = 'https://' + server + '/external/api/update?token=' + encodeURIComponent(token) +
-              '&' + pin + '=' + encodeURIComponent(value);
-  // no-cors: the request is delivered, we just cannot read the reply
-  fetch(url, { mode: 'no-cors' }).catch(err => { $('status').textContent = 'Network error: ' + err.message; });
+  return 'https://' + server + '/external/api/' + path + (path.includes('?') ? '&' : '?') +
+         'token=' + encodeURIComponent(token);
 }
 
+function showConn(text, ok) {
+  $('conn').textContent = text;
+  $('conn').style.color = ok ? '#1d7a46' : '#c0392b';
+}
+
+async function blynkUpdate(pin, value) {
+  if (!$('server').value.trim() || !$('token').value.trim()) {
+    showConn('Paste your Blynk token first', false); return false;
+  }
+  try {
+    const r = await fetch(api('update?' + pin + '=' + encodeURIComponent(value)));
+    if (!r.ok) {
+      let msg = 'HTTP ' + r.status;
+      try { msg = (await r.json()).error.message; } catch (e) {}
+      showConn('Blynk error: ' + msg, false);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    showConn('No internet / wrong server: ' + err.message, false);
+    return false;
+  }
+}
+
+async function checkConnection() {
+  if (!$('token').value.trim()) { showConn('Paste your Blynk token first', false); return; }
+  showConn('Checking...', true);
+  try {
+    const r = await fetch(api('isHardwareConnected'));
+    const t = (await r.text()).trim();
+    if (!r.ok) {
+      let msg = t; try { msg = JSON.parse(t).error.message; } catch (e) {}
+      showConn('Blynk error: ' + msg + ' (check the token)', false);
+    } else if (t === 'true') showConn('\u2705 Arm online', true);
+    else showConn('\u274c Token OK, but the arm is offline (power / hotspot?)', false);
+  } catch (err) {
+    showConn('No internet / wrong server: ' + err.message, false);
+  }
+}
+
+// read the arm's reply (V7) a moment after a command
+let replyTimer = null;
+function fetchReply() {
+  clearTimeout(replyTimer);
+  replyTimer = setTimeout(async () => {
+    try {
+      const r = await fetch(api('get?V7'));
+      if (r.ok) $('reply').textContent = 'Arm: ' + (await r.text()).replace(/^"|"$/g, '');
+    } catch (e) {}
+  }, 900);
+}
+
+$('check').addEventListener('click', checkConnection);
+$('token').addEventListener('change', checkConnection);
+$('server').addEventListener('change', checkConnection);
+setTimeout(checkConnection, 300);
+
 function sendCommand(cmd, conf) {
-  blynkUpdate('V0', cmd);
+  blynkUpdate('V0', cmd).then(ok => { if (ok) { showConn('\u2705 Sent', true); fetchReply(); } });
   blynkUpdate('V8', conf.toFixed(2));
   $('last').textContent = cmd.toUpperCase();
   $('lastConf').textContent = 'confidence ' + Math.round(conf * 100) + '%  → sent';
@@ -260,7 +317,7 @@ KEYWORDS.concat(['home', 'open', 'close']).forEach(k => {
       if (!down) return;
       down = false;
       clearTimeout(timer);
-      if (holding) { blynkUpdate('V0', 'release'); b.classList.remove('held'); $('last').textContent = 'RELEASE'; }
+      if (holding) { blynkUpdate('V0', 'release').then(fetchReply); b.classList.remove('held'); $('last').textContent = 'RELEASE'; }
       else sendCommand(k, 1);          // short tap = one step
       holding = false;
     };
