@@ -68,8 +68,11 @@
 <div class="card">
   <div style="font-size:13px;color:#5a6675;margin-bottom:6px">Live arm: drag the round handles &mdash; the real arm follows while you drag</div>
   <canvas id="side" width="600" height="420"></canvas>
-  <div style="font-size:13px;color:#5a6675;margin:10px 0 6px">Top view: drag to turn the base</div>
+  <div style="font-size:13px;color:#5a6675;margin:10px 0 6px">Top view: drag the round handle to turn the base</div>
   <canvas id="top" width="600" height="260"></canvas>
+  <div style="font-size:13px;color:#5a6675;margin:12px 0 4px">Fine control: tap = 2&deg;, hold = keep going</div>
+  <div id="fine"></div>
+  <button id="reset" style="width:100%;margin-top:8px;padding:14px;background:#ff7a1a;color:#fff;font-weight:600">Reset to default position</button>
   <div class="jrow"><label>Wrist roll</label><input id="s4" type="range" min="0" max="180"><b id="v4">90</b></div>
   <div class="jrow"><label>Gripper</label><input id="s5" type="range" min="0" max="180"><b id="v5">120</b></div>
   <div style="font-size:12px;color:#5a6675">Tip: on the same Wi-Fi as the arm, open <b>http://robot-arm.local</b> for the fastest live control.</div>
@@ -398,10 +401,37 @@ function drawTop() {
 }
 function topMove(e) { const m = evPos(T, e); let a = Math.atan2(c0.y - m.y, m.x - c0.x) * 180 / Math.PI;
   if (a < -90) a = 180; if (a < 0) a = 0; setJoint(0, 180 - a); }
-T.addEventListener('pointerdown', e => { dragging = 9; T.setPointerCapture(e.pointerId); topMove(e); });
+T.addEventListener('pointerdown', e => {
+  const m = evPos(T, e), a = Math.PI - ang[0] * Math.PI / 180;
+  if (Math.hypot(m.x - (c0.x + R * Math.cos(a)), m.y - (c0.y - R * Math.sin(a))) > 60) return;  // only the handle
+  dragging = 9; T.setPointerCapture(e.pointerId); drawTop(); });
 T.addEventListener('pointermove', e => { if (dragging == 9) topMove(e); });
 T.addEventListener('pointerup', endDrag); T.addEventListener('pointercancel', endDrag);
 ['4', '5'].forEach(i => $('s' + i).addEventListener('input', e => setJoint(+i, +e.target.value)));
+// fine control: -/+ 2 degrees (tap = 2, hold = keep going)
+const FINE = [['Base', 0], ['Shoulder', 1], ['Elbow', 2], ['Wrist pitch', 3]];
+FINE.forEach(([n, j]) => {
+  const r = document.createElement('div'); r.className = 'jrow';
+  r.innerHTML = '<label>' + n + '</label><button style="flex:1;font-size:24px;padding:8px;background:#e8eef6">&minus;</button>' +
+                '<b id="f' + j + '" style="width:60px;text-align:center">' + ang[j] + '&deg;</b>' +
+                '<button style="flex:1;font-size:24px;padding:8px;background:#e8eef6">+</button>';
+  const bs = r.querySelectorAll('button');
+  [[bs[0], -2], [bs[1], 2]].forEach(([b, d]) => {
+    let t = null; const go = () => setJoint(j, ang[j] + d);
+    b.style.touchAction = 'none';
+    b.addEventListener('pointerdown', e => { e.preventDefault(); go(); clearInterval(t); t = setInterval(go, 150); });
+    const st = () => clearInterval(t);
+    b.addEventListener('pointerup', st); b.addEventListener('pointercancel', st); b.addEventListener('pointerleave', st);
+  });
+  $('fine').appendChild(r);
+});
+const drawBase = draw;
+draw = function () { drawBase(); FINE.forEach(([n, j]) => { const el = $('f' + j); if (el) el.textContent = ang[j] + '\u00b0'; }); };
+$('reset').onclick = () => {
+  sendCommand('home', 1);
+  ang = [90, 90, 90, 90, 90, 120]; draw();      // same as the arm's default pose
+};
+
 // start from the arm's real angles
 async function loadAngles() {
   if (!$('token').value.trim()) return;
