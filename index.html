@@ -360,10 +360,11 @@ function setJoint(j, a) {
   a = Math.max(0, Math.min(180, Math.round(a))); if (ang[j] === a) return;
   ang[j] = a; jPending[j] = a; jPump(); draw();
 }
+const DS = [0, -1, -1, 1]; // drawing direction per joint (-1 = mirrored to match the real arm)
 const S = $('side'), sx = S.getContext('2d'), L = [130, 110, 70], base = { x: 300, y: 380 };
 function pts() {
   const p = [{ x: base.x, y: base.y - 40 }]; let th = 0;
-  for (let i = 0; i < 3; i++) { th += (ang[i + 1] - 90) * Math.PI / 180; const q = p[i];
+  for (let i = 0; i < 3; i++) { th += DS[i + 1] * (ang[i + 1] - 90) * Math.PI / 180; const q = p[i];
     p.push({ x: q.x + L[i] * Math.sin(th), y: q.y - L[i] * Math.cos(th) }); }
   return p;
 }
@@ -384,15 +385,15 @@ S.addEventListener('pointerdown', e => { const m = evPos(S, e), p = pts(); let b
   for (let i = 1; i < 4; i++) { const d = Math.hypot(p[i].x - m.x, p[i].y - m.y); if (d < bd) { bd = d; best = i; } }
   if (best > 0) { dragging = best; S.setPointerCapture(e.pointerId); draw(); } });
 S.addEventListener('pointermove', e => { if (dragging < 1) return; const m = evPos(S, e), p = pts(), j = dragging;
-  const piv = p[j - 1]; let parent = 0; for (let i = 1; i < j; i++) parent += (ang[i] - 90);
-  const th = Math.atan2(m.x - piv.x, -(m.y - piv.y)) * 180 / Math.PI; setJoint(j, th - parent + 90); });
+  const piv = p[j - 1]; let parent = 0; for (let i = 1; i < j; i++) parent += DS[i] * (ang[i] - 90);
+  const th = Math.atan2(m.x - piv.x, -(m.y - piv.y)) * 180 / Math.PI; setJoint(j, 90 + DS[j] * (th - parent)); });
 const endDrag = () => { dragging = -1; draw(); };
 S.addEventListener('pointerup', endDrag); S.addEventListener('pointercancel', endDrag);
 const T = $('top'), tx = T.getContext('2d'), c0 = { x: 300, y: 230 }, R = 180;
 function drawTop() {
   tx.clearRect(0, 0, 600, 260); tx.strokeStyle = '#ccd3db'; tx.lineWidth = 3;
   tx.beginPath(); tx.arc(c0.x, c0.y, R, Math.PI, 0); tx.stroke();
-  const a = Math.PI - ang[0] * Math.PI / 180, hx = c0.x + R * Math.cos(a), hy = c0.y - R * Math.sin(a);
+  const a = ang[0] * Math.PI / 180, hx = c0.x + R * Math.cos(a), hy = c0.y - R * Math.sin(a);
   tx.strokeStyle = '#ff7a1a'; tx.lineWidth = 20; tx.lineCap = 'round'; tx.beginPath(); tx.moveTo(c0.x, c0.y); tx.lineTo(hx, hy); tx.stroke();
   tx.fillStyle = '#2b2b2b'; tx.beginPath(); tx.arc(c0.x, c0.y, 26, 0, 7); tx.fill();
   tx.fillStyle = dragging == 9 ? '#2f80ed' : '#fff'; tx.strokeStyle = '#2f80ed'; tx.lineWidth = 4;
@@ -400,9 +401,9 @@ function drawTop() {
   tx.fillStyle = '#1d2733'; tx.font = '18px system-ui'; tx.fillText('Base ' + ang[0] + '\u00b0', 12, 26);
 }
 function topMove(e) { const m = evPos(T, e); let a = Math.atan2(c0.y - m.y, m.x - c0.x) * 180 / Math.PI;
-  if (a < -90) a = 180; if (a < 0) a = 0; setJoint(0, 180 - a); }
+  if (a < -90) a = 180; if (a < 0) a = 0; setJoint(0, a); }
 T.addEventListener('pointerdown', e => {
-  const m = evPos(T, e), a = Math.PI - ang[0] * Math.PI / 180;
+  const m = evPos(T, e), a = ang[0] * Math.PI / 180;
   if (Math.hypot(m.x - (c0.x + R * Math.cos(a)), m.y - (c0.y - R * Math.sin(a))) > 60) return;  // only the handle
   dragging = 9; T.setPointerCapture(e.pointerId); drawTop(); });
 T.addEventListener('pointermove', e => { if (dragging == 9) topMove(e); });
