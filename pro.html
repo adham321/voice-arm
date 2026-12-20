@@ -42,7 +42,7 @@
   .stage.mirror video, .stage.mirror canvas { transform: scaleX(-1); }
   .how { background: #fff7f2; border: 1px solid #f2551d55; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 6px 0; }
   .how ol { margin: 4px 0; padding-left: 18px; } .how li { margin: 3px 0; }
-  .tabs { grid-template-columns: repeat(5, 1fr) !important; } .tabs button { padding: 10px 4px; font-size: 14px; }
+  .tabs { grid-template-columns: repeat(3, 1fr) !important; } .tabs button { padding: 10px 4px; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -64,7 +64,8 @@
 </div>
 
 <div class="tabs">
-  <button data-t="hand" class="sel">✋ Hand</button>
+  <button data-t="voice" class="sel">🎤 Voice</button>
+  <button data-t="hand">✋ Hand</button>
   <button data-t="body">💪 Body</button>
   <button data-t="tilt">📱 Tilt</button>
   <button data-t="teach">🎓 Teach</button>
@@ -72,7 +73,12 @@
 </div>
 
 <!-- ============ HAND MIRRORING ============ -->
-<div class="card pane show" id="p-hand">
+<div class="card pane show" id="p-voice">
+  <div class="hint">Voice commands, the live arm diagram, fine &plusmn;2&deg; controls and all buttons. <a href="./" target="_blank">Open it full screen</a></div>
+  <iframe id="voiceFrame" title="VOXA voice page" allow="microphone" style="width:100%;height:1400px;border:0;border-radius:10px;background:#f4f6f8"></iframe>
+</div>
+
+<div class="card pane" id="p-hand">
   <div class="how"><b>How to use</b><ol>
     <li>Prop the phone up (against a cup) facing you, about <b>40&ndash;60 cm</b> away, in good light.</li>
     <li>Tap <b>Start hand control</b> and allow the camera. Wait for &ldquo;Hold your hand still&rdquo;.</li>
@@ -245,12 +251,23 @@ $('closeBtn').onclick = () => setAngles({ 5: GRIP_CLOSED });
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('sel', x === b));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('show', p.id === 'p-' + b.dataset.t));
+  if (b.dataset.t !== 'voice') voiceMicOff();
+  if (b.dataset.t === 'voice') loadVoice();
   if (b.dataset.t !== 'hand') handStop();
   if (b.dataset.t !== 'body') bodyStop();
   if (b.dataset.t !== 'tilt') tiltStop();
   if (b.dataset.t !== 'sort') sortStop();
 });
 
+// voice page inside the Voice tab (same site, so it shares your Blynk token)
+function loadVoice() { const f = $('voiceFrame'); if (!f.src) f.src = './?embed=1'; }
+function voiceMicOff() {      // stop the voice page's microphone when you switch to a camera tab
+  try { const b = $('voiceFrame').contentDocument.getElementById('start'); if (b && b.textContent.includes('Stop')) b.click(); } catch (e) {}
+}
+setInterval(() => {           // grow the frame to fit the voice page
+  try { const d = $('voiceFrame').contentDocument; if (d && d.body) $('voiceFrame').style.height = (d.body.scrollHeight + 20) + 'px'; } catch (e) {}
+}, 1000);
+loadVoice();
 // camera helper
 async function openCam(video, back) {
   const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: back ? 'environment' : 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });

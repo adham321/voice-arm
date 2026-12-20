@@ -49,7 +49,7 @@
 
 <div class="card">
   <div id="last">&mdash;</div>
-  <div id="lastConf">Say: left/right, up/down, forward/backward, yes/no, go/learn, on/off (buttons: open / close = all the way), stop, dance, hello, wow, handshake</div>
+  <div id="lastConf">Say: left/right, up/down, forward/backward, yes/no, go/learn, on/off (buttons: open / close = all the way), stop, home, dance, hello, wow, handshake</div>
 </div>
 
 <div class="card">
@@ -99,7 +99,7 @@
 <script>
 // ===================== SETTINGS =====================
 const KEYWORDS    = ['up', 'down', 'left', 'right', 'forward', 'backward',
-                     'yes', 'no', 'go', 'learn', 'on', 'off', 'stop',
+                     'yes', 'no', 'go', 'learn', 'on', 'off', 'stop', 'home',
                      'dance', 'hello', 'wow', 'handshake'];
 const THRESHOLD   = 0.80;   // minimum confidence to send a command
 const COOLDOWN_MS = 1200;   // ignore new commands for this long after one is sent
@@ -108,6 +108,7 @@ const WINDOW      = 16000;  // 1 second window = SAMPLE_RATE * 1.0
 // ====================================================
 
 const $ = id => document.getElementById(id);
+if (location.search.includes('embed')) { document.querySelector('h1').style.display = 'none'; document.body.style.padding = '0'; }
 let audioCtx = null, stream = null, proc = null, src = null;
 let listening = false, busy = false, lastSent = 0;
 const ring = new Float32Array(WINDOW);
@@ -312,7 +313,7 @@ $('start').addEventListener('click', async () => {
 const HOLDABLE = ['left', 'right', 'up', 'down', 'forward', 'backward',
                   'yes', 'no', 'go', 'learn', 'on', 'off', 'open', 'close'];
 const HOLD_DELAY_MS = 250;   // press longer than this = hold
-KEYWORDS.concat(['home', 'open', 'close']).forEach(k => {
+KEYWORDS.concat(['open', 'close']).forEach(k => {
   const b = document.createElement('button');
   b.textContent = k;
   b.oncontextmenu = e => e.preventDefault();
