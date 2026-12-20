@@ -153,6 +153,7 @@
   </ol>Tip: plain white or grey table, good light, strong colors.</div>
   <div id="sortPoses"></div>
   <div class="row"><button class="main" id="sortBtn">Start sorting</button><button id="sortTest">Test once (no camera)</button></div>
+  <div class="hint"><b>Time at each step:</b> <b id="sortWaitVal">2.0</b> s <input id="sortWait" type="range" min="5" max="60" value="20" style="width:50%"><br>Longer = VOXA stops longer to grab, lift, move and drop. Start with 2&ndash;3 s.</div>
   <div class="stage"><video id="sVideo" playsinline muted></video><canvas id="sOver"></canvas></div>
   <div class="big" id="sortRead">—</div>
   <div class="hint" id="sortStatus"></div>
@@ -543,13 +544,15 @@ async function pickAndPlace(color) {
   runningSort = true;
   const step = s => { $('sortStatus').textContent = s; };
   const P = spots.pick.slice(), B = spots[color].slice();
-  step('Opening gripper…');      await goPose(Object.assign(lifted(P), { 5: GRIP_OPEN }), 700);
-  step('Going down…');           await goPose(Object.assign(P.slice(), { 5: GRIP_OPEN }), 900);
-  step('Grabbing…');             await goPose(Object.assign(P.slice(), { 5: GRIP_CLOSED }), 800);
-  step('Lifting…');              await goPose(Object.assign(lifted(P), { 5: GRIP_CLOSED }), 800);
-  step('Moving to ' + color + ' cup…'); await goPose(Object.assign(lifted(B), { 5: GRIP_CLOSED }), 1200);
-  step('Dropping…');             await goPose(Object.assign(B.slice(), { 5: GRIP_OPEN }), 800);
-  step('Back to pick-up spot…'); await goPose(Object.assign(lifted(P), { 5: GRIP_OPEN }), 900);
+  const w = +$('sortWait').value / 10, ms = f => Math.round(f * w * 1000);   // seconds per step from the slider
+  step('1/8 Opening the gripper above the object\u2026'); await goPose(Object.assign(lifted(P), { 5: GRIP_OPEN }), ms(1));
+  step('2/8 Going down to the object\u2026');            await goPose(Object.assign(P.slice(), { 5: GRIP_OPEN }), ms(1.2));
+  step('3/8 Grabbing \u2014 holding still\u2026');      await goPose(Object.assign(P.slice(), { 5: GRIP_CLOSED }), ms(1.5));
+  step('4/8 Lifting the object\u2026');                  await goPose(Object.assign(lifted(P), { 5: GRIP_CLOSED }), ms(1));
+  step('5/8 Moving to the ' + color + ' cup\u2026');     await goPose(Object.assign(lifted(B), { 5: GRIP_CLOSED }), ms(1.5));
+  step('6/8 Lowering over the cup \u2014 stop\u2026'); await goPose(Object.assign(B.slice(), { 5: GRIP_CLOSED }), ms(1));
+  step('7/8 Dropping\u2026');                            await goPose(Object.assign(B.slice(), { 5: GRIP_OPEN }), ms(1));
+  step('8/8 Back to the pick-up spot\u2026');            await goPose(Object.assign(lifted(P), { 5: GRIP_OPEN }), ms(1));
   counts[color]++; drawSpots(); step('Ready for the next object.');
   runningSort = false; seen = null;
 }
@@ -590,6 +593,9 @@ function sortStop() { sorting = false; clearInterval(sortTimer); closeCam($('sVi
 $('sortBtn').onclick = () => sorting ? sortStop() : sortStart();
 $('sortTest').onclick = () => { const c = prompt('Which cup? red / green / blue', 'red'); if (['red', 'green', 'blue'].includes(c)) pickAndPlace(c); };
 
+if (load('sortWait')) $('sortWait').value = load('sortWait');
+$('sortWaitVal').textContent = (+$('sortWait').value / 10).toFixed(1);
+$('sortWait').oninput = () => { $('sortWaitVal').textContent = (+$('sortWait').value / 10).toFixed(1); save('sortWait', $('sortWait').value); };
 $('handCal').onclick = () => { for (let i = 0; i < 6; i++) sm[i] = ang[i]; hist.length = 0; calibNext = true; neutral = null; };
 document.querySelectorAll('input[name=gripMode]').forEach(r => { if (load('gripMode') === r.value) r.checked = true; r.onchange = () => save('gripMode', r.value); });
 ['smooth', 'reach'].forEach(id => { if (load(id)) $(id).value = load(id); $(id + 'Val').textContent = $(id).value;
