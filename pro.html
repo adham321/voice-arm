@@ -52,6 +52,9 @@
     <div class="hint">Device auth token</div><input id="token" type="password" placeholder="paste token" autocomplete="off">
   </details>
   <div class="angles" id="angles" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:10px"><span style="font-size:14px;width:58px"><b>Speed</b></span>
+    <input id="speed" type="range" min="1" max="10" value="7" style="flex:1"><b id="speedVal" style="width:28px;text-align:right">7</b></div>
+  <div class="hint">How fast each joint travels to its new angle (1 slow, 10 fastest). 7–8 feels live for hand and tilt.</div>
   <div class="row"><button class="stop" id="estop">STOP</button></div>
   <div class="row"><button id="homeBtn">Home</button><button id="openBtn">Open grip</button><button id="closeBtn">Close grip</button></div>
 </div>
@@ -67,6 +70,10 @@
 <div class="card pane show" id="p-hand">
   <div class="hint">Hold your hand in front of the camera. VOXA copies it: <b>move left/right</b> = base, <b>up/down</b> = shoulder, <b>closer/farther</b> = elbow, <b>tilt your hand</b> = wrist, <b>pinch thumb + index</b> = close the gripper.</div>
   <div class="row"><button class="main" id="handBtn">Start hand control</button></div>
+  <div class="row"><button id="handCal">Re-center (hold hand in the middle)</button></div>
+  <div class="hint">Smoothness: <b id="smoothVal">6</b> <input id="smooth" type="range" min="1" max="10" value="6" style="width:45%"> &nbsp; Reach: <b id="reachVal">5</b> <input id="reach" type="range" min="1" max="10" value="5" style="width:30%"></div>
+  <div class="row"><label class="ck"><input type="checkbox" id="handWrist"> Also move wrist (hand tilt)</label>
+    <label class="ck"><input type="checkbox" id="handElbow" checked> Elbow (hand closer/farther)</label></div>
   <div class="row"><label class="ck"><input type="checkbox" id="handMirror" checked> Mirror left/right</label>
     <label class="ck"><input type="checkbox" id="handBack"> Use back camera</label></div>
   <div class="stage"><video id="hVideo" playsinline muted></video><canvas id="hOver"></canvas></div>
@@ -139,8 +146,9 @@ async function check() {
   } catch (e) { conn('No internet', false); }
 }
 async function loadAngles() {
-  try { const r = await fetch(api('get?V1&V2&V3&V4&V5&V6'));
-    if (r.ok) { const d = await r.json(); for (let i = 0; i < 6; i++) { const v = parseInt(d['V' + (i + 1)]); if (!isNaN(v)) ang[i] = v; } sentAng = ang.slice(); showAngles(); syncSliders(); }
+  try { const r = await fetch(api('get?V1&V2&V3&V4&V5&V6&V10'));
+    if (r.ok) { const d = await r.json(); for (let i = 0; i < 6; i++) { const v = parseInt(d['V' + (i + 1)]); if (!isNaN(v)) ang[i] = v; } sentAng = ang.slice(); showAngles(); syncSliders();
+      const sp = parseInt(d.V10); if (!isNaN(sp)) { $('speed').value = sp; $('speedVal').textContent = sp; } }
   } catch (e) {}
 }
 async function command(c) {   // V0 text command (home, stop, open, close...)
@@ -215,6 +223,10 @@ async function loadHandModel() {
 }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const map = (x, a, b, c, d) => c + (clamp(x, Math.min(a, b), Math.max(a, b)) - a) * (d - c) / (b - a);
+// ---- steadier hand tracking ----
+let neutral = null, calibNext = true, pinched = false, lostFrames = 0;
+const hist = [];                                       // last few raw readings, for a median filter
+const med = k => { const a = hist.map(h => h[k]).sort((p, q) => p - q); return a[a.length >> 1]; };
 function handLoop() {
   if (!handOn) return;
   const video = $('hVideo'), cv = $('hOver'), g = cv.getContext('2d');
@@ -224,23 +236,43 @@ function handLoop() {
     const res = handLm.detectForVideo(video, performance.now());
     const lm = res.landmarks && res.landmarks[0];
     if (lm) {
+      lostFrames = 0;
       g.fillStyle = '#f2551d'; lm.forEach(p => { g.beginPath(); g.arc(p.x * cv.width, p.y * cv.height, 5, 0, 7); g.fill(); });
-      const w = lm[0], mid = lm[9], thumb = lm[4], index = lm[8];
-      let x = (w.x + mid.x) / 2; if ($('handMirror').checked) x = 1 - x;
-      const y = (w.y + mid.y) / 2;
-      const size = Math.hypot(mid.x - w.x, mid.y - w.y);            // bigger = closer to camera
-      const tilt = Math.atan2(mid.x - w.x, w.y - mid.y) * 180 / Math.PI; // hand lean left/right
-      const pinch = Math.hypot(thumb.x - index.x, thumb.y - index.y) / size;
-      const tgt = [ map(x, 0.15, 0.85, 180, 0),       // base
-                    map(y, 0.85, 0.15, 40, 150),       // shoulder: hand up = arm up
-                    map(size, 0.12, 0.35, 150, 40),    // elbow: closer = reach out
-                    map(tilt, -45, 45, 40, 140),       // wrist pitch
-                    ang[4],
-                    pinch < 0.35 ? GRIP_CLOSED : GRIP_OPEN ];
-      for (let i = 0; i < 6; i++) sm[i] = i === 5 ? tgt[5] : sm[i] * 0.7 + tgt[i] * 0.3;
-      setAngles({ 0: sm[0], 1: sm[1], 2: sm[2], 3: sm[3], 5: sm[5] });
-      $('handStatus').textContent = 'Tracking \u270b  ' + (pinch < 0.35 ? 'GRIP CLOSED' : 'grip open');
-    } else $('handStatus').textContent = 'No hand in view — show your palm to the camera.';
+      // palm centre = average of wrist + 4 knuckles (much steadier than one point)
+      const P = [0, 5, 9, 13, 17].map(i => lm[i]);
+      let x = P.reduce((a, p) => a + p.x, 0) / 5, y = P.reduce((a, p) => a + p.y, 0) / 5;
+      if ($('handMirror').checked) x = 1 - x;
+      // hand size = palm width + palm length (stable "distance to camera")
+      const size = Math.hypot(lm[5].x - lm[17].x, lm[5].y - lm[17].y) + Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
+      const tilt = Math.atan2(lm[9].x - lm[0].x, lm[0].y - lm[9].y) * 180 / Math.PI;
+      const pinch = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / size;
+      hist.push({ x, y, size, tilt }); if (hist.length > 5) hist.shift();
+      const mx = med('x'), my = med('y'), ms = med('size'), mt = med('tilt');
+      if (calibNext && hist.length >= 5) { neutral = { x: mx, y: my, size: ms, tilt: mt, a: ang.slice() }; calibNext = false; }
+      if (neutral) {
+        const reach = +$('reach').value / 5;              // 1 = normal; higher = small hand moves -> big arm moves
+        const tgt = sm.slice();
+        tgt[0] = neutral.a[0] - (mx - neutral.x) * 300 * reach;            // left/right -> base
+        tgt[1] = neutral.a[1] - (my - neutral.y) * 300 * reach;            // up/down -> shoulder
+        if ($('handElbow').checked) tgt[2] = neutral.a[2] - (ms / neutral.size - 1) * 160 * reach; // closer -> elbow
+        if ($('handWrist').checked) tgt[3] = neutral.a[3] + (mt - neutral.tilt) * 1.2 * reach;      // tilt -> wrist
+        // pinch with hysteresis: close below 0.28, open again only above 0.42 (no flicker)
+        if (!pinched && pinch < 0.28) pinched = true; else if (pinched && pinch > 0.42) pinched = false;
+        tgt[5] = pinched ? GRIP_CLOSED : GRIP_OPEN;
+        // adaptive smoothing: slow for small jitters, quicker for big deliberate moves
+        const base = 0.08 + (10 - +$('smooth').value) * 0.04;
+        const out = {};
+        for (const i of [0, 1, 2, 3]) {
+          const d = Math.max(0, Math.min(180, tgt[i])) - sm[i];
+          const a = Math.min(0.6, base + Math.abs(d) / 120);
+          sm[i] += d * a;
+          if (Math.abs(sm[i] - ang[i]) >= 3) out[i] = sm[i];             // ignore wobbles under 3 degrees
+        }
+        sm[5] = tgt[5]; if (sm[5] !== ang[5]) out[5] = sm[5];
+        if (Object.keys(out).length) setAngles(out);
+        $('handStatus').textContent = 'Tracking \u270b  ' + (pinched ? 'GRIP CLOSED' : 'grip open');
+      } else $('handStatus').textContent = 'Hold your hand still in the middle\u2026';
+    } else if (++lostFrames > 3) { hist.length = 0; $('handStatus').textContent = 'No hand in view \u2014 the arm holds still. Show your palm to the camera.'; }
   }
   handRAF = requestAnimationFrame(handLoop);
 }
@@ -248,6 +280,7 @@ async function handStart() {
   try {
     await loadHandModel();
     for (let i = 0; i < 6; i++) sm[i] = ang[i];
+    hist.length = 0; calibNext = true; neutral = null;
     await openCam($('hVideo'), $('handBack').checked);
     handOn = true; $('handBtn').textContent = 'Stop hand control'; $('handBtn').classList.add('on');
     handLoop();
@@ -391,6 +424,15 @@ function sortStop() { sorting = false; clearInterval(sortTimer); closeCam($('sVi
 $('sortBtn').onclick = () => sorting ? sortStop() : sortStart();
 $('sortTest').onclick = () => { const c = prompt('Which cup? red / green / blue', 'red'); if (['red', 'green', 'blue'].includes(c)) pickAndPlace(c); };
 
+$('handCal').onclick = () => { for (let i = 0; i < 6; i++) sm[i] = ang[i]; hist.length = 0; calibNext = true; neutral = null; };
+['smooth', 'reach'].forEach(id => { if (load(id)) $(id).value = load(id); $(id + 'Val').textContent = $(id).value;
+  $(id).oninput = () => { $(id + 'Val').textContent = $(id).value; save(id, $(id).value); }; });
+// speed -> Blynk V10 (the arm's own movement speed, 1..10)
+if (load('speed')) $('speed').value = load('speed');
+$('speedVal').textContent = $('speed').value;
+$('speed').oninput = () => $('speedVal').textContent = $('speed').value;
+$('speed').onchange = async () => { save('speed', $('speed').value);
+  try { await fetch(api('update?V10=' + $('speed').value)); conn('\u2705 Speed set to ' + $('speed').value, true); } catch (e) {} };
 showAngles(); check();
 </script>
 </body>
