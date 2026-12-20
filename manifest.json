@@ -1,0 +1,13 @@
+{
+  "name": "VOXA Pro",
+  "short_name": "VOXA",
+  "start_url": "./pro.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17181a",
+  "theme_color": "#17181a",
+  "icons": [
+    { "src": "voxa-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "voxa-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

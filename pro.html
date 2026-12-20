@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOXA Pro</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="VOXA">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#17181a">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 14px; background: #f4f6f8; color: #1d2733; }
+  h1 { font-size: 24px; margin: 0 0 2px; } h1 b { color: #f2551d; }
+  .sub { color: #5a6675; font-size: 13px; margin-bottom: 10px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #ccd3db; border-radius: 8px; }
+  button { font-size: 15px; padding: 11px 12px; border: 0; border-radius: 10px; cursor: pointer; background: #e8eef6; color: #1d2733; }
+  button.main { background: #2f80ed; color: #fff; font-weight: 600; }
+  button.on { background: #d64545; color: #fff; }
+  button.stop { background: #d64545; color: #fff; font-weight: 700; width: 100%; font-size: 18px; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+  .tabs button.sel { background: #17181a; color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .row > button { flex: 1; }
+  .hint { font-size: 13px; color: #5a6675; margin: 6px 0; }
+  .angles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 13px; }
+  .angles div { background: #f4f6f8; border-radius: 8px; padding: 6px 8px; }
+  .angles b { float: right; }
+  video, canvas.view { width: 100%; border-radius: 10px; background: #000; display: block; }
+  .stage { position: relative; }
+  .stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .pose { display: flex; align-items: center; gap: 6px; background: #f4f6f8; border-radius: 8px; padding: 6px 8px; margin: 4px 0; font-size: 13px; }
+  .pose span { flex: 1; }
+  .pose button { padding: 6px 10px; font-size: 13px; }
+  .swatch { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; border: 1px solid #0003; }
+  .big { font-size: 28px; font-weight: 700; text-align: center; margin: 6px 0; }
+  .pane { display: none; } .pane.show { display: block; }
+  label.ck { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<h1>VOX<b>A</b> Pro</h1>
+<div class="sub">Hand mirroring · Tilt control · Teach &amp; replay · Color sorting &nbsp;|&nbsp; <a href="./">voice page</a></div>
+
+<div class="card">
+  <div id="conn" style="font-weight:600">Connection: checking…</div>
+  <details id="setup" style="margin-top:6px"><summary class="hint">Blynk settings (filled automatically if you used the voice page on this phone)</summary>
+    <div class="hint">Server</div><input id="server" type="text" value="ny3.blynk.cloud" autocomplete="off">
+    <div class="hint">Device auth token</div><input id="token" type="password" placeholder="paste token" autocomplete="off">
+  </details>
+  <div class="angles" id="angles" style="margin-top:10px"></div>
+  <div class="row"><button class="stop" id="estop">STOP</button></div>
+  <div class="row"><button id="homeBtn">Home</button><button id="openBtn">Open grip</button><button id="closeBtn">Close grip</button></div>
+</div>
+
+<div class="tabs">
+  <button data-t="hand" class="sel">✋ Hand</button>
+  <button data-t="tilt">📱 Tilt</button>
+  <button data-t="teach">🎓 Teach</button>
+  <button data-t="sort">🎨 Sort</button>
+</div>
+
+<!-- ============ HAND MIRRORING ============ -->
+<div class="card pane show" id="p-hand">
+  <div class="hint">Hold your hand in front of the camera. VOXA copies it: <b>move left/right</b> = base, <b>up/down</b> = shoulder, <b>closer/farther</b> = elbow, <b>tilt your hand</b> = wrist, <b>pinch thumb + index</b> = close the gripper.</div>
+  <div class="row"><button class="main" id="handBtn">Start hand control</button></div>
+  <div class="row"><label class="ck"><input type="checkbox" id="handMirror" checked> Mirror left/right</label>
+    <label class="ck"><input type="checkbox" id="handBack"> Use back camera</label></div>
+  <div class="stage"><video id="hVideo" playsinline muted></video><canvas id="hOver"></canvas></div>
+  <div class="hint" id="handStatus">Hand model not loaded yet.</div>
+</div>
+
+<!-- ============ TILT CONTROL ============ -->
+<div class="card pane" id="p-tilt">
+  <div class="hint">Hold the phone flat like a steering tray. <b>Tilt left/right</b> = turn the base, <b>tilt forward/back</b> = shoulder. Hold the <b>Elbow</b> or <b>Grip</b> button while tilting to steer that joint instead.</div>
+  <div class="row"><button class="main" id="tiltBtn">Start tilt control</button></div>
+  <div class="row"><button id="tiltElbow">Hold: Elbow / Wrist</button><button id="tiltGrip">Hold: Grip</button></div>
+  <div class="row"><button id="tiltZero">Set current tilt as level</button></div>
+  <div class="big" id="tiltRead">—</div>
+  <div class="hint">Speed <input id="tiltGain" type="range" min="1" max="10" value="5" style="width:60%"></div>
+</div>
+
+<!-- ============ TEACH & REPLAY ============ -->
+<div class="card pane" id="p-teach">
+  <div class="hint">Move VOXA to a position (with hand, tilt, the sliders below, or the voice page), then tap <b>Save pose</b>. Repeat to build a program, then press <b>Play</b>. This is how real factory robots are programmed.</div>
+  <div id="sliders"></div>
+  <div class="row"><button class="main" id="saveBtn">Save pose</button><button id="clearBtn">Clear all</button></div>
+  <div id="poses"></div>
+  <div class="hint">Pause between poses: <b id="gapVal">1.5</b> s <input id="gap" type="range" min="5" max="50" value="15" style="width:55%"></div>
+  <div class="row"><button class="main" id="playBtn">▶ Play once</button><button id="loopBtn">🔁 Loop</button></div>
+  <div class="hint" id="teachStatus"></div>
+</div>
+
+<!-- ============ COLOR SORTING ============ -->
+<div class="card pane" id="p-sort">
+  <div class="hint"><b>Setup once:</b> place 3 cups (red, green, blue) around VOXA. Move the arm over each spot and tap its <b>Set</b> button. Then point the back camera at the pick-up spot and press <b>Start sorting</b>. Put a colored object in the box on screen and VOXA picks it up and drops it in the matching cup.</div>
+  <div id="sortPoses"></div>
+  <div class="row"><button class="main" id="sortBtn">Start sorting</button><button id="sortTest">Test once (no camera)</button></div>
+  <div class="stage"><video id="sVideo" playsinline muted></video><canvas id="sOver"></canvas></div>
+  <div class="big" id="sortRead">—</div>
+  <div class="hint" id="sortStatus"></div>
+  <div class="hint" id="sortCount"></div>
+</div>
+
+<script>
+// ===================== shared: Blynk + arm state =====================
+const $ = id => document.getElementById(id);
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+if (load('server')) $('server').value = load('server');
+if (load('token')) $('token').value = load('token');
+if (!$('token').value) $('setup').open = true;
+['server', 'token'].forEach(k => $(k).addEventListener('change', () => { save(k, $(k).value.trim()); check(); }));
+
+const NAMES = ['Base', 'Shoulder', 'Elbow', 'Wrist', 'Roll', 'Grip'];
+const GRIP_OPEN = 120, GRIP_CLOSED = 40;
+let ang = [90, 90, 90, 90, 90, 120];      // what we last asked the arm to do
+let sentAng = ang.slice();                 // what Blynk already has
+let busy = false, lastSend = 0, stopAll = false;
+const MIN_GAP = 180;                       // ms between Blynk requests (~5/s, saves Blynk messages)
+const DEADBAND = 2;                        // don't send changes smaller than 2 degrees
+
+function api(path) {
+  const server = $('server').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  return 'https://' + server + '/external/api/' + path + (path.includes('?') ? '&' : '?') +
+         'token=' + encodeURIComponent($('token').value.trim());
+}
+function conn(t, ok) { $('conn').textContent = t; $('conn').style.color = ok ? '#1d7a46' : '#c0392b'; }
+async function check() {
+  if (!$('token').value.trim()) { conn('Paste your Blynk token (open "Blynk settings")', false); return; }
+  try {
+    const r = await fetch(api('isHardwareConnected')); const t = (await r.text()).trim();
+    if (!r.ok) conn('Blynk error: check the token', false);
+    else if (t === 'true') { conn('\u2705 VOXA online', true); loadAngles(); }
+    else conn('\u274c Token OK, but VOXA is offline (power / Wi-Fi?)', false);
+  } catch (e) { conn('No internet', false); }
+}
+async function loadAngles() {
+  try { const r = await fetch(api('get?V1&V2&V3&V4&V5&V6'));
+    if (r.ok) { const d = await r.json(); for (let i = 0; i < 6; i++) { const v = parseInt(d['V' + (i + 1)]); if (!isNaN(v)) ang[i] = v; } sentAng = ang.slice(); showAngles(); syncSliders(); }
+  } catch (e) {}
+}
+async function command(c) {   // V0 text command (home, stop, open, close...)
+  try { await fetch(api('update?V0=' + encodeURIComponent(c))); } catch (e) {}
+}
+function showAngles() {
+  $('angles').innerHTML = NAMES.map((n, i) => '<div>' + n + '<b>' + Math.round(ang[i]) + '\u00b0</b></div>').join('');
+}
+// set target angles; the pump sends only what changed, at most ~5 times per second, in ONE request
+function setAngles(obj) {
+  for (const k in obj) ang[k] = Math.max(0, Math.min(180, Math.round(obj[k])));
+  showAngles(); pump();
+}
+let pumpTimer = null;
+function pump() {
+  if (busy || stopAll) return;
+  const wait = MIN_GAP - (Date.now() - lastSend);
+  if (wait > 0) { clearTimeout(pumpTimer); pumpTimer = setTimeout(pump, wait); return; }
+  const parts = [];
+  for (let i = 0; i < 6; i++) if (Math.abs(ang[i] - sentAng[i]) >= DEADBAND || (ang[i] !== sentAng[i] && forceExact)) parts.push('V' + (i + 1) + '=' + ang[i]);
+  if (!parts.length) return;
+  busy = true; lastSend = Date.now();
+  const snap = ang.slice();
+  fetch(api('batch/update?' + parts.join('&'))).then(r => {
+    if (r.ok) { for (let i = 0; i < 6; i++) if (parts.some(p => p.startsWith('V' + (i + 1) + '='))) sentAng[i] = snap[i]; }
+    else conn('Blynk error ' + r.status, false);
+  }).catch(() => conn('No internet', false)).finally(() => { busy = false; pump(); });
+}
+let forceExact = false;
+// go to a full pose and wait until it has been sent (used by Teach and Sort)
+async function goPose(p, settleMs) {
+  forceExact = true; setAngles(Object.assign({}, p));
+  for (let t = 0; t < 40 && (busy || ang.some((a, i) => a !== sentAng[i])); t++) { await sleep(60); pump(); }
+  forceExact = false;
+  await sleep(settleMs || 0);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+$('estop').onclick = () => { stopAll = true; handStop(); tiltStop(); playing = false; sorting = false; sortStop(); command('stop');
+  $('teachStatus').textContent = 'Stopped.'; setTimeout(() => { stopAll = false; }, 600); };
+$('homeBtn').onclick = () => { command('home'); ang = [90, 90, 90, 90, 90, 120]; sentAng = ang.slice(); showAngles(); syncSliders(); };
+$('openBtn').onclick = () => setAngles({ 5: GRIP_OPEN });
+$('closeBtn').onclick = () => setAngles({ 5: GRIP_CLOSED });
+
+// tabs (only one camera feature runs at a time)
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('sel', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('show', p.id === 'p-' + b.dataset.t));
+  if (b.dataset.t !== 'hand') handStop();
+  if (b.dataset.t !== 'tilt') tiltStop();
+  if (b.dataset.t !== 'sort') sortStop();
+});
+
+// camera helper
+async function openCam(video, back) {
+  const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: back ? 'environment' : 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  video.srcObject = s; await video.play(); return s;
+}
+function closeCam(video) { const s = video.srcObject; if (s) s.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+
+// ===================== 1) HAND MIRRORING (MediaPipe) =====================
+let handLm = null, handOn = false, handRAF = 0, lastHandT = -1;
+const sm = [90, 90, 90, 90, 90, 120];      // smoothed targets
+async function loadHandModel() {
+  if (handLm) return;
+  $('handStatus').textContent = 'Loading hand model (first time takes a few seconds)…';
+  const v = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+  const files = await v.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  handLm = await v.HandLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'GPU' },
+    runningMode: 'VIDEO', numHands: 1 });
+}
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const map = (x, a, b, c, d) => c + (clamp(x, Math.min(a, b), Math.max(a, b)) - a) * (d - c) / (b - a);
+function handLoop() {
+  if (!handOn) return;
+  const video = $('hVideo'), cv = $('hOver'), g = cv.getContext('2d');
+  if (video.readyState >= 2 && video.currentTime !== lastHandT) {
+    lastHandT = video.currentTime;
+    cv.width = video.videoWidth; cv.height = video.videoHeight; g.clearRect(0, 0, cv.width, cv.height);
+    const res = handLm.detectForVideo(video, performance.now());
+    const lm = res.landmarks && res.landmarks[0];
+    if (lm) {
+      g.fillStyle = '#f2551d'; lm.forEach(p => { g.beginPath(); g.arc(p.x * cv.width, p.y * cv.height, 5, 0, 7); g.fill(); });
+      const w = lm[0], mid = lm[9], thumb = lm[4], index = lm[8];
+      let x = (w.x + mid.x) / 2; if ($('handMirror').checked) x = 1 - x;
+      const y = (w.y + mid.y) / 2;
+      const size = Math.hypot(mid.x - w.x, mid.y - w.y);            // bigger = closer to camera
+      const tilt = Math.atan2(mid.x - w.x, w.y - mid.y) * 180 / Math.PI; // hand lean left/right
+      const pinch = Math.hypot(thumb.x - index.x, thumb.y - index.y) / size;
+      const tgt = [ map(x, 0.15, 0.85, 180, 0),       // base
+                    map(y, 0.85, 0.15, 40, 150),       // shoulder: hand up = arm up
+                    map(size, 0.12, 0.35, 150, 40),    // elbow: closer = reach out
+                    map(tilt, -45, 45, 40, 140),       // wrist pitch
+                    ang[4],
+                    pinch < 0.35 ? GRIP_CLOSED : GRIP_OPEN ];
+      for (let i = 0; i < 6; i++) sm[i] = i === 5 ? tgt[5] : sm[i] * 0.7 + tgt[i] * 0.3;
+      setAngles({ 0: sm[0], 1: sm[1], 2: sm[2], 3: sm[3], 5: sm[5] });
+      $('handStatus').textContent = 'Tracking \u270b  ' + (pinch < 0.35 ? 'GRIP CLOSED' : 'grip open');
+    } else $('handStatus').textContent = 'No hand in view — show your palm to the camera.';
+  }
+  handRAF = requestAnimationFrame(handLoop);
+}
+async function handStart() {
+  try {
+    await loadHandModel();
+    for (let i = 0; i < 6; i++) sm[i] = ang[i];
+    await openCam($('hVideo'), $('handBack').checked);
+    handOn = true; $('handBtn').textContent = 'Stop hand control'; $('handBtn').classList.add('on');
+    handLoop();
+  } catch (e) { $('handStatus').textContent = 'Could not start: ' + e.message; handStop(); }
+}
+function handStop() { handOn = false; cancelAnimationFrame(handRAF); closeCam($('hVideo'));
+  $('handBtn').textContent = 'Start hand control'; $('handBtn').classList.remove('on'); }
+$('handBtn').onclick = () => handOn ? handStop() : handStart();
+
+// ===================== 2) TILT CONTROL =====================
+let tiltOn = false, tiltTimer = 0, tb = 0, tg = 0, zb = 0, zg = 0, holdElbow = false, holdGrip = false;
+function onOri(e) { tb = e.beta || 0; tg = e.gamma || 0; }
+async function tiltStart() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const p = await DeviceOrientationEvent.requestPermission(); if (p !== 'granted') throw new Error('motion permission denied');
+    }
+    window.addEventListener('deviceorientation', onOri);
+    zb = tb; zg = tg; tiltOn = true; $('tiltBtn').textContent = 'Stop tilt control'; $('tiltBtn').classList.add('on');
+    setTimeout(() => { zb = tb; zg = tg; }, 300);
+    tiltTimer = setInterval(() => {
+      const gain = +$('tiltGain').value * 0.12;
+      const db = (tb - zb), dg = (tg - zg);
+      const fb = Math.abs(db) < 6 ? 0 : db, lr = Math.abs(dg) < 6 ? 0 : dg;   // dead zone
+      $('tiltRead').textContent = (lr > 0 ? 'right ' : lr < 0 ? 'left ' : '') + (fb > 0 ? 'back' : fb < 0 ? 'forward' : '') || 'level';
+      if (!fb && !lr) return;
+      if (holdGrip) setAngles({ 5: ang[5] + lr * gain });
+      else if (holdElbow) setAngles({ 2: ang[2] + fb * gain, 3: ang[3] + lr * gain });
+      else setAngles({ 0: ang[0] - lr * gain, 1: ang[1] - fb * gain });
+    }, 100);
+  } catch (e) { $('tiltRead').textContent = 'Could not start: ' + e.message; }
+}
+function tiltStop() { tiltOn = false; clearInterval(tiltTimer); window.removeEventListener('deviceorientation', onOri);
+  $('tiltBtn').textContent = 'Start tilt control'; $('tiltBtn').classList.remove('on'); }
+$('tiltBtn').onclick = () => tiltOn ? tiltStop() : tiltStart();
+$('tiltZero').onclick = () => { zb = tb; zg = tg; };
+[['tiltElbow', v => holdElbow = v], ['tiltGrip', v => holdGrip = v]].forEach(([id, f]) => {
+  const b = $(id); b.style.touchAction = 'none';
+  b.addEventListener('pointerdown', e => { e.preventDefault(); f(true); b.classList.add('on'); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => { f(false); b.classList.remove('on'); }));
+});
+
+// ===================== 3) TEACH & REPLAY =====================
+let poses = []; try { poses = JSON.parse(load('voxaPoses')) || []; } catch (e) {}
+let playing = false;
+$('sliders').innerHTML = NAMES.map((n, i) => '<div class="row" style="margin:4px 0"><span style="width:70px;font-size:13px">' + n +
+  '</span><input type="range" min="0" max="180" id="sl' + i + '" style="flex:1"><b id="sv' + i + '" style="width:36px;text-align:right">90</b></div>').join('');
+function syncSliders() { for (let i = 0; i < 6; i++) { $('sl' + i).value = ang[i]; $('sv' + i).textContent = Math.round(ang[i]); } }
+for (let i = 0; i < 6; i++) $('sl' + i).addEventListener('input', e => { setAngles({ [i]: +e.target.value }); $('sv' + i).textContent = e.target.value; });
+function drawPoses() {
+  save('voxaPoses', JSON.stringify(poses));
+  $('poses').innerHTML = poses.length ? poses.map((p, k) => '<div class="pose"><span><b>' + (k + 1) + '.</b> ' + p.map(Math.round).join(' · ') +
+    '</span><button data-go="' + k + '">Go</button><button data-del="' + k + '">\u2715</button></div>').join('') : '<div class="hint">No poses yet.</div>';
+  $('poses').querySelectorAll('[data-go]').forEach(b => b.onclick = () => goPose(poses[+b.dataset.go]).then(syncSliders));
+  $('poses').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { poses.splice(+b.dataset.del, 1); drawPoses(); });
+}
+$('saveBtn').onclick = () => { poses.push(ang.slice()); drawPoses(); $('teachStatus').textContent = 'Saved pose ' + poses.length + '.'; };
+$('clearBtn').onclick = () => { if (confirm('Delete all saved poses?')) { poses = []; drawPoses(); } };
+$('gap').oninput = () => $('gapVal').textContent = (+$('gap').value / 10).toFixed(1);
+async function play(loop) {
+  if (!poses.length) { $('teachStatus').textContent = 'Save some poses first.'; return; }
+  handStop(); tiltStop(); playing = true;
+  $('playBtn').disabled = $('loopBtn').disabled = true;
+  do {
+    for (let k = 0; k < poses.length && playing; k++) {
+      $('teachStatus').textContent = 'Playing pose ' + (k + 1) + ' of ' + poses.length + (loop ? ' (loop — press STOP to end)' : '');
+      await goPose(poses[k], +$('gap').value * 100);
+    }
+  } while (loop && playing);
+  playing = false; $('playBtn').disabled = $('loopBtn').disabled = false; syncSliders();
+  if ($('teachStatus').textContent.startsWith('Playing')) $('teachStatus').textContent = 'Done.';
+}
+$('playBtn').onclick = () => play(false);
+$('loopBtn').onclick = () => play(true);
+drawPoses(); syncSliders();
+
+// ===================== 5) COLOR SORTING =====================
+const SLOTS = [['pick', 'Pick-up spot', '#888'], ['red', 'Red cup', '#e53935'], ['green', 'Green cup', '#43a047'], ['blue', 'Blue cup', '#1e88e5']];
+let spots = {}; try { spots = JSON.parse(load('voxaSpots')) || {}; } catch (e) {}
+let counts = { red: 0, green: 0, blue: 0 }, sorting = false, sortTimer = 0, runningSort = false, seen = null, seenSince = 0;
+function drawSpots() {
+  save('voxaSpots', JSON.stringify(spots));
+  $('sortPoses').innerHTML = SLOTS.map(([k, n, c]) => '<div class="pose"><span class="swatch" style="background:' + c + '"></span><span>' + n + ': ' +
+    (spots[k] ? spots[k].map(Math.round).join(' · ') : '<i>not set</i>') + '</span><button data-set="' + k + '">Set</button>' +
+    (spots[k] ? '<button data-try="' + k + '">Go</button>' : '') + '</div>').join('');
+  $('sortPoses').querySelectorAll('[data-set]').forEach(b => b.onclick = () => { spots[b.dataset.set] = ang.slice(); drawSpots(); });
+  $('sortPoses').querySelectorAll('[data-try]').forEach(b => b.onclick = () => goPose(spots[b.dataset.try]));
+  $('sortCount').textContent = 'Sorted: ' + counts.red + ' red · ' + counts.green + ' green · ' + counts.blue + ' blue';
+}
+drawSpots();
+function lifted(p) { const q = p.slice(); q[1] = Math.min(180, Math.max(0, q[1] + (q[1] < 90 ? 25 : -25))); return q; } // raise shoulder a bit
+async function pickAndPlace(color) {
+  if (!spots.pick || !spots[color]) { $('sortStatus').textContent = 'Set the pick-up spot and the ' + color + ' cup first.'; return; }
+  runningSort = true;
+  const step = s => { $('sortStatus').textContent = s; };
+  const P = spots.pick.slice(), B = spots[color].slice();
+  step('Opening gripper…');      await goPose(Object.assign(lifted(P), { 5: GRIP_OPEN }), 700);
+  step('Going down…');           await goPose(Object.assign(P.slice(), { 5: GRIP_OPEN }), 900);
+  step('Grabbing…');             await goPose(Object.assign(P.slice(), { 5: GRIP_CLOSED }), 800);
+  step('Lifting…');              await goPose(Object.assign(lifted(P), { 5: GRIP_CLOSED }), 800);
+  step('Moving to ' + color + ' cup…'); await goPose(Object.assign(lifted(B), { 5: GRIP_CLOSED }), 1200);
+  step('Dropping…');             await goPose(Object.assign(B.slice(), { 5: GRIP_OPEN }), 800);
+  step('Back to pick-up spot…'); await goPose(Object.assign(lifted(P), { 5: GRIP_OPEN }), 900);
+  counts[color]++; drawSpots(); step('Ready for the next object.');
+  runningSort = false; seen = null;
+}
+function classify(r, g, b) {                 // simple HSV color check on the box in the middle
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  const s = mx ? d / mx : 0, v = mx / 255;
+  if (s < 0.35 || v < 0.2) return null;      // grey / dark / white = nothing there
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360;
+  if (h < 20 || h > 330) return 'red';
+  if (h > 80 && h < 170) return 'green';
+  if (h > 190 && h < 260) return 'blue';
+  return null;
+}
+async function sortStart() {
+  try {
+    await openCam($('sVideo'), true); sorting = true; $('sortBtn').textContent = 'Stop sorting'; $('sortBtn').classList.add('on');
+    const v = $('sVideo'), cv = $('sOver'), g = cv.getContext('2d'), tmp = document.createElement('canvas'), tg2 = tmp.getContext('2d', { willReadFrequently: true });
+    sortTimer = setInterval(() => {
+      if (v.readyState < 2) return;
+      cv.width = v.videoWidth; cv.height = v.videoHeight;
+      const bw = cv.width * 0.3, bh = cv.height * 0.3, bx = (cv.width - bw) / 2, by = (cv.height - bh) / 2;
+      tmp.width = 40; tmp.height = 40; tg2.drawImage(v, bx, by, bw, bh, 0, 0, 40, 40);
+      const px = tg2.getImageData(0, 0, 40, 40).data; let r = 0, gg = 0, b = 0;
+      for (let i = 0; i < px.length; i += 4) { r += px[i]; gg += px[i + 1]; b += px[i + 2]; }
+      const n = px.length / 4; r /= n; gg /= n; b /= n;
+      const c = classify(r, gg, b);
+      g.clearRect(0, 0, cv.width, cv.height); g.lineWidth = 6;
+      g.strokeStyle = c ? { red: '#e53935', green: '#43a047', blue: '#1e88e5' }[c] : '#ffffff'; g.strokeRect(bx, by, bw, bh);
+      $('sortRead').innerHTML = '<span class="swatch" style="background:rgb(' + [r, gg, b].map(Math.round) + ')"></span> ' + (c ? c.toUpperCase() : 'nothing');
+      if (runningSort || !c) { if (!c) seen = null; return; }
+      if (c !== seen) { seen = c; seenSince = Date.now(); return; }
+      if (Date.now() - seenSince > 1000) pickAndPlace(c);   // same color for 1 s = go
+    }, 250);
+  } catch (e) { $('sortStatus').textContent = 'Camera error: ' + e.message; sortStop(); }
+}
+function sortStop() { sorting = false; clearInterval(sortTimer); closeCam($('sVideo'));
+  $('sortBtn').textContent = 'Start sorting'; $('sortBtn').classList.remove('on'); }
+$('sortBtn').onclick = () => sorting ? sortStop() : sortStart();
+$('sortTest').onclick = () => { const c = prompt('Which cup? red / green / blue', 'red'); if (['red', 'green', 'blue'].includes(c)) pickAndPlace(c); };
+
+showAngles(); check();
+</script>
+</body>
+</html>
