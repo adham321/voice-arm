@@ -39,6 +39,10 @@
   .big { font-size: 28px; font-weight: 700; text-align: center; margin: 6px 0; }
   .pane { display: none; } .pane.show { display: block; }
   label.ck { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .stage.mirror video, .stage.mirror canvas { transform: scaleX(-1); }
+  .how { background: #fff7f2; border: 1px solid #f2551d55; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 6px 0; }
+  .how ol { margin: 4px 0; padding-left: 18px; } .how li { margin: 3px 0; }
+  .tabs { grid-template-columns: repeat(5, 1fr) !important; } .tabs button { padding: 10px 4px; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -61,6 +65,7 @@
 
 <div class="tabs">
   <button data-t="hand" class="sel">✋ Hand</button>
+  <button data-t="body">💪 Body</button>
   <button data-t="tilt">📱 Tilt</button>
   <button data-t="teach">🎓 Teach</button>
   <button data-t="sort">🎨 Sort</button>
@@ -68,7 +73,14 @@
 
 <!-- ============ HAND MIRRORING ============ -->
 <div class="card pane show" id="p-hand">
-  <div class="hint">Hold your hand in front of the camera. VOXA copies it: <b>move left/right</b> = base, <b>up/down</b> = shoulder, <b>closer/farther</b> = elbow, <b>tilt your hand</b> = wrist, <b>pinch thumb + index</b> = close the gripper.</div>
+  <div class="how"><b>How to use</b><ol>
+    <li>Prop the phone up (against a cup) facing you, about <b>40&ndash;60 cm</b> away, in good light.</li>
+    <li>Tap <b>Start hand control</b> and allow the camera. Wait for &ldquo;Hold your hand still&rdquo;.</li>
+    <li>Show your <b>open palm</b> to the camera in the middle of the picture and <b>hold still 1 second</b>. That spot is now &ldquo;zero&rdquo;.</li>
+    <li>Move <b>slowly</b>: left/right = base turns, up/down = shoulder, closer/farther = elbow.</li>
+    <li><b>Pinch</b> thumb + index finger = gripper closes. Open them = gripper opens.</li>
+    <li>Orange dots on your hand = it sees you. No dots = move into better light.</li>
+  </ol></div>
   <div class="row"><button class="main" id="handBtn">Start hand control</button></div>
   <div class="row"><button id="handCal">Re-center (hold hand in the middle)</button></div>
   <div class="hint">Smoothness: <b id="smoothVal">6</b> <input id="smooth" type="range" min="1" max="10" value="6" style="width:45%"> &nbsp; Reach: <b id="reachVal">5</b> <input id="reach" type="range" min="1" max="10" value="5" style="width:30%"></div>
@@ -76,8 +88,29 @@
     <label class="ck"><input type="checkbox" id="handElbow" checked> Elbow (hand closer/farther)</label></div>
   <div class="row"><label class="ck"><input type="checkbox" id="handMirror" checked> Mirror left/right</label>
     <label class="ck"><input type="checkbox" id="handBack"> Use back camera</label></div>
-  <div class="stage"><video id="hVideo" playsinline muted></video><canvas id="hOver"></canvas></div>
+  <div class="stage mirror" id="hStage"><video id="hVideo" playsinline muted></video><canvas id="hOver"></canvas></div>
   <div class="hint" id="handStatus">Hand model not loaded yet.</div>
+</div>
+
+<!-- ============ BODY MIRRORING ============ -->
+<div class="card pane" id="p-body">
+  <div class="how"><b>VOXA copies your arm</b><ol>
+    <li>Put the phone <b>2&ndash;3 m away</b> (or ask a friend to hold it) so your <b>head, shoulders and whole arm</b> are in the picture.</li>
+    <li>Tap <b>Start body control</b>, pick which arm you use, and stand facing the camera.</li>
+    <li>Your <b>shoulder</b> (lift your arm) moves VOXA's shoulder, your <b>elbow</b> bend moves its elbow, <b>tilting your hand</b> moves its wrist.</li>
+    <li><b>Make a fist</b> = gripper closes. <b>Open your hand</b> = gripper opens.</li>
+    <li>If a joint goes the wrong way, tick its <b>Reverse</b> box.</li>
+  </ol></div>
+  <div class="row"><button class="main" id="bodyBtn">Start body control</button></div>
+  <div class="row"><label class="ck"><input type="radio" name="side" value="R" checked> My right arm</label>
+    <label class="ck"><input type="radio" name="side" value="L"> My left arm</label></div>
+  <div class="row"><label class="ck"><input type="checkbox" id="revS"> Reverse shoulder</label>
+    <label class="ck"><input type="checkbox" id="revE"> Reverse elbow</label>
+    <label class="ck"><input type="checkbox" id="revW"> Reverse wrist</label></div>
+  <div class="row"><label class="ck"><input type="checkbox" id="bodyBase"> Also turn the base (move arm left/right)</label></div>
+  <div class="stage mirror" id="bStage"><video id="bVideo" playsinline muted></video><canvas id="bOver"></canvas></div>
+  <div class="big" id="bodyRead">&mdash;</div>
+  <div class="hint" id="bodyStatus">Body model not loaded yet.</div>
 </div>
 
 <!-- ============ TILT CONTROL ============ -->
@@ -187,7 +220,7 @@ async function goPose(p, settleMs) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-$('estop').onclick = () => { stopAll = true; handStop(); tiltStop(); playing = false; sorting = false; sortStop(); command('stop');
+$('estop').onclick = () => { stopAll = true; handStop(); bodyStop(); tiltStop(); playing = false; sorting = false; sortStop(); command('stop');
   $('teachStatus').textContent = 'Stopped.'; setTimeout(() => { stopAll = false; }, 600); };
 $('homeBtn').onclick = () => { command('home'); ang = [90, 90, 90, 90, 90, 120]; sentAng = ang.slice(); showAngles(); syncSliders(); };
 $('openBtn').onclick = () => setAngles({ 5: GRIP_OPEN });
@@ -198,6 +231,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('sel', x === b));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('show', p.id === 'p-' + b.dataset.t));
   if (b.dataset.t !== 'hand') handStop();
+  if (b.dataset.t !== 'body') bodyStop();
   if (b.dataset.t !== 'tilt') tiltStop();
   if (b.dataset.t !== 'sort') sortStop();
 });
@@ -212,14 +246,30 @@ function closeCam(video) { const s = video.srcObject; if (s) s.getTracks().forEa
 // ===================== 1) HAND MIRRORING (MediaPipe) =====================
 let handLm = null, handOn = false, handRAF = 0, lastHandT = -1;
 const sm = [90, 90, 90, 90, 90, 120];      // smoothed targets
-async function loadHandModel() {
-  if (handLm) return;
-  $('handStatus').textContent = 'Loading hand model (first time takes a few seconds)…';
+let vision = null, poseLm = null;
+async function visionFiles() {
+  if (vision) return vision;
   const v = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-  const files = await v.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-  handLm = await v.HandLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'GPU' },
-    runningMode: 'VIDEO', numHands: 1 });
+  vision = { v, files: await v.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm') };
+  return vision;
+}
+async function makeTask(kind, url, extra) {               // try the phone's GPU first, fall back to CPU
+  const { v, files } = await visionFiles();
+  const Cls = kind === 'hand' ? v.HandLandmarker : v.PoseLandmarker;
+  for (const delegate of ['GPU', 'CPU']) {
+    try { return await Cls.createFromOptions(files, Object.assign({ baseOptions: { modelAssetPath: url, delegate }, runningMode: 'VIDEO' }, extra)); }
+    catch (e) { if (delegate === 'CPU') throw e; }
+  }
+}
+async function loadHandModel(statusId) {
+  if (handLm) return;
+  $(statusId || 'handStatus').textContent = 'Loading hand model (first time ~10 s)\u2026';
+  handLm = await makeTask('hand', 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', { numHands: 1 });
+}
+async function loadPoseModel() {
+  if (poseLm) return;
+  $('bodyStatus').textContent = 'Loading body model (first time ~10 s)\u2026';
+  poseLm = await makeTask('pose', 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', { numPoses: 1 });
 }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const map = (x, a, b, c, d) => c + (clamp(x, Math.min(a, b), Math.max(a, b)) - a) * (d - c) / (b - a);
@@ -278,10 +328,12 @@ function handLoop() {
 }
 async function handStart() {
   try {
+    if (typeof bodyStop === 'function') bodyStop();
     await loadHandModel();
     for (let i = 0; i < 6; i++) sm[i] = ang[i];
     hist.length = 0; calibNext = true; neutral = null;
     await openCam($('hVideo'), $('handBack').checked);
+    $('hStage').classList.toggle('mirror', !$('handBack').checked);
     handOn = true; $('handBtn').textContent = 'Stop hand control'; $('handBtn').classList.add('on');
     handLoop();
   } catch (e) { $('handStatus').textContent = 'Could not start: ' + e.message; handStop(); }
@@ -289,6 +341,92 @@ async function handStart() {
 function handStop() { handOn = false; cancelAnimationFrame(handRAF); closeCam($('hVideo'));
   $('handBtn').textContent = 'Start hand control'; $('handBtn').classList.remove('on'); }
 $('handBtn').onclick = () => handOn ? handStop() : handStart();
+
+// ===================== 1b) BODY MIRRORING (pose + hand) =====================
+let bodyOn = false, bodyRAF = 0, lastBodyT = -1, bodyFrame = 0, fist = false, bodyBaseX0 = null;
+const bsm = [90, 90, 90, 90, 90, 120], bodyHist = [];
+const deg = r => r * 180 / Math.PI;
+function sangle(ax, ay, bx, by) { return deg(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)); } // signed angle a -> b
+function bodyLoop() {
+  if (!bodyOn) return;
+  const video = $('bVideo'), cv = $('bOver'), g = cv.getContext('2d');
+  if (video.readyState >= 2 && video.currentTime !== lastBodyT) {
+    lastBodyT = video.currentTime; bodyFrame++;
+    cv.width = video.videoWidth; cv.height = video.videoHeight; g.clearRect(0, 0, cv.width, cv.height);
+    const t = performance.now();
+    const pr = poseLm.detectForVideo(video, t);
+    const P = pr.landmarks && pr.landmarks[0];
+    const R = document.querySelector('input[name=side]:checked').value === 'R';
+    // MediaPipe: 11/13/15 = person's LEFT shoulder/elbow/wrist, 12/14/16 = RIGHT
+    const [iS, iE, iW] = R ? [12, 14, 16] : [11, 13, 15];
+    const vis = i => (P[i].visibility == null ? 1 : P[i].visibility);
+    if (P && vis(iS) > 0.5 && vis(iE) > 0.5 && vis(iW) > 0.4) {
+      const W = cv.width, H = cv.height, pt = i => ({ x: P[i].x * W, y: P[i].y * H });
+      const S = pt(iS), E = pt(iE), Wr = pt(iW);
+      g.strokeStyle = '#f2551d'; g.lineWidth = 8; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(S.x, S.y); g.lineTo(E.x, E.y); g.lineTo(Wr.x, Wr.y); g.stroke();
+      g.fillStyle = '#2f80ed'; [S, E, Wr].forEach(p => { g.beginPath(); g.arc(p.x, p.y, 9, 0, 7); g.fill(); });
+      // upper arm angle from hanging straight down (0) to straight up (180)
+      const ux = E.x - S.x, uy = E.y - S.y, fx = Wr.x - E.x, fy = Wr.y - E.y;
+      const lift = Math.abs(sangle(0, 1, ux, uy));
+      const bend = Math.abs(sangle(ux, uy, fx, fy));          // 0 = straight arm
+      // hand: tilt vs forearm + open/closed (every 2nd frame to stay fast)
+      let tilt = null;
+      if (bodyFrame % 2 === 0) {
+        const hr = handLm.detectForVideo(video, t + 1);
+        const L = hr.landmarks && hr.landmarks[0];
+        if (L) {
+          const hx = (L[9].x - L[0].x) * W, hy = (L[9].y - L[0].y) * H;
+          tilt = sangle(fx, fy, hx, hy);
+          const palm = Math.hypot(hx, hy);
+          const open = [8, 12, 16, 20].reduce((a, i) => a + Math.hypot((L[i].x - L[0].x) * W, (L[i].y - L[0].y) * H), 0) / 4 / palm;
+          if (!fist && open < 1.25) fist = true; else if (fist && open > 1.6) fist = false;
+          g.fillStyle = '#f2551d'; L.forEach(p => { g.beginPath(); g.arc(p.x * W, p.y * H, 4, 0, 7); g.fill(); });
+        }
+      }
+      bodyHist.push({ lift, bend, tilt: tilt === null ? (bodyHist.length ? bodyHist[bodyHist.length - 1].tilt : 0) : tilt, x: (S.x + Wr.x) / 2 / W });
+      if (bodyHist.length > 5) bodyHist.shift();
+      const m = k => { const a = bodyHist.map(h => h[k]).sort((p, q) => p - q); return a[a.length >> 1]; };
+      const sgn = id => $(id).checked ? -1 : 1;
+      const tgt = bsm.slice();
+      tgt[1] = 90 + sgn('revS') * (180 - m('lift')) * 0.9;     // arm up = VOXA upright, arm out = VOXA leans
+      tgt[2] = 90 + sgn('revE') * m('bend');                   // straight elbow = 90
+      tgt[3] = 90 + sgn('revW') * Math.max(-80, Math.min(80, m('tilt')));
+      if ($('bodyBase').checked) { if (bodyBaseX0 === null) bodyBaseX0 = m('x'); tgt[0] = 90 - (m('x') - bodyBaseX0) * 250; }
+      tgt[5] = fist ? GRIP_CLOSED : GRIP_OPEN;
+      const base = 0.08 + (10 - +$('smooth').value) * 0.04, out = {};
+      for (const i of [0, 1, 2, 3]) {
+        const d = Math.max(0, Math.min(180, tgt[i])) - bsm[i];
+        bsm[i] += d * Math.min(0.6, base + Math.abs(d) / 120);
+        if (Math.abs(bsm[i] - ang[i]) >= 3) out[i] = bsm[i];
+      }
+      if (tgt[5] !== ang[5]) out[5] = tgt[5];
+      if (Object.keys(out).length) setAngles(out);
+      $('bodyRead').textContent = 'Shoulder ' + Math.round(m('lift')) + '\u00b0 \u00b7 Elbow ' + Math.round(m('bend')) + '\u00b0 \u00b7 ' + (fist ? '\u270a grip' : '\u270b open');
+      $('bodyStatus').textContent = 'Tracking your ' + (R ? 'right' : 'left') + ' arm.';
+    } else {
+      bodyHist.length = 0;
+      $('bodyStatus').textContent = 'Can\u2019t see your whole arm \u2014 step back so shoulder, elbow and hand are all in the picture.';
+    }
+  }
+  bodyRAF = requestAnimationFrame(bodyLoop);
+}
+async function bodyStart() {
+  try {
+    handStop();
+    await loadPoseModel(); await loadHandModel('bodyStatus');
+    for (let i = 0; i < 6; i++) bsm[i] = ang[i];
+    bodyHist.length = 0; bodyBaseX0 = null; fist = false;
+    await openCam($('bVideo'), false);
+    bodyOn = true; $('bodyBtn').textContent = 'Stop body control'; $('bodyBtn').classList.add('on');
+    $('bodyStatus').textContent = 'Stand back so your whole arm is visible\u2026';
+    bodyLoop();
+  } catch (e) { $('bodyStatus').textContent = 'Could not start: ' + e.message; bodyStop(); }
+}
+function bodyStop() { bodyOn = false; cancelAnimationFrame(bodyRAF); closeCam($('bVideo'));
+  $('bodyBtn').textContent = 'Start body control'; $('bodyBtn').classList.remove('on'); }
+$('bodyBtn').onclick = () => bodyOn ? bodyStop() : bodyStart();
+['revS', 'revE', 'revW'].forEach(id => { $(id).checked = load(id) === '1'; $(id).onchange = () => save(id, $(id).checked ? '1' : '0'); });
 
 // ===================== 2) TILT CONTROL =====================
 let tiltOn = false, tiltTimer = 0, tb = 0, tg = 0, zb = 0, zg = 0, holdElbow = false, holdGrip = false;
